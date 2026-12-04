@@ -1,0 +1,18 @@
+橘阅 Juyue
+Copyright (c) 2026 FactorCitrus and contributors
+
+本软件以 MIT 许可证发布，全文见 LICENSE。
+
+第三方组件与数据：
+
+- SwiftSoup — MIT — https://github.com/scinfu/SwiftSoup
+- ZIPFoundation — MIT — https://github.com/weichsel/ZIPFoundation
+- Moveable — MIT — https://github.com/daybrush/moveable
+- sherpa-onnx — Apache-2.0 — https://github.com/k2-fsa/sherpa-onnx
+- ONNX Runtime — MIT — https://github.com/microsoft/onnxruntime
+- espeak-ng-data — GPL-3.0 — https://github.com/espeak-ng/espeak-ng
+  仅作为离线语音模型的发音数据随包分发，与应用程序代码相互独立；该数据的源码见上游仓库。
+- zh_CN-huayan-medium 语音权重 — 授权待确认，详见 THIRD-PARTY.md
+
+“橘阅”名称、应用图标、App Store 截图与官方品牌标识归 FactorCitrus 所有，
+不在 MIT 许可证的授权范围内。非官方分支必须改名、换标，且不得暗示官方背书。
