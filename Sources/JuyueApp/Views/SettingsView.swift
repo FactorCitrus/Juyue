@@ -2038,6 +2038,11 @@ public struct SettingsView: View {
                 settingLabel("GitHub", icon: "link", value: "FactorCitrus/Juyue", detail: nil, chevron: true)
             }
             .buttonStyle(.plain)
+            cardDivider
+            Link(destination: URL(string: "https://github.com/FactorCitrus/Juyue/blob/main/LICENSE")!) {
+                settingLabel("许可证", icon: "doc.text", value: "MIT", detail: nil, chevron: true)
+            }
+            .buttonStyle(.plain)
         }
 
         Text("© 2026 FactorCitrus。橘阅的名称、图标与截图保留所有权利。")

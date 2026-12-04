@@ -59,8 +59,10 @@ git remote add origin <新仓库地址>
 - [x] `NOTICE` 只保留第三方组件：SwiftSoup、ZIPFoundation、Moveable、sherpa-onnx、ONNX Runtime、
       espeak-ng-data（独立数据）；上游版权行已删。
 - [x] README / TRADEMARK / THIRD-PARTY / APPSTORE-RELEASE / TAKEDOWN 模板同步为 MIT 口径。
-- [ ] 隐私政策、支持页、App Store 审核备注再查一遍是否还出现 GPL / 上游叙述。
-- [ ] App Store Connect 的许可协议字段与 App 内「关于」页显示 MIT。
+- [x] 隐私政策、支持页、App Store 审核备注再查一遍是否还出现 GPL / 上游叙述。
+      （2026-12-04 复查：`docs/legal/`、`docs/privacy.html`、`docs/support.html` 零命中；审核备注只提「开源阅读规则格式」，属数据格式名称。剩余 `GPL` 字样仅在两处正当用途：`NOTICE` 的 espeak-ng-data（第三方独立数据）与 `THIRD-PARTY.md` 的审计记录。）
+- [x] App 内「关于」页显示 MIT（2026-12-04）：三棵树 `SettingsView` 的「关于」卡片新增「许可证 · MIT」一行，链接到仓库 `LICENSE`；商店包模拟器编译通过。
+- [ ] App Store Connect 的许可协议字段填 MIT（需账号操作）。
 
 ## Gate 5 · 出包
 
