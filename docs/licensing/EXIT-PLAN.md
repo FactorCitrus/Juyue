@@ -51,7 +51,7 @@ git remote add origin <新仓库地址>
 
 新仓库不得包含 `d21903c` 及任何上游提交；旧仓库先转 private，确认新仓库两版包都发得出来后再归档。
 
-**状态：2026-12-04 已完成。** 导出方式改为复制工作树（`git ls-files -co --exclude-standard`），保留未提交改动、跳过 `.gitignore` 内容（`Vendor/` 大体积二进制不进 git，侧载构建仍需从归档包恢复）；同时删除依赖 `d21903c` 的 `.github/workflows/gpl-audit.yml`。实测：新仓库 1 个提交 `6952faf`、`git cat-file -e d21903c` 失败、`upstream_refs_audit.sh . strict` 只剩迁移键的 WARN、`swift build` 通过。旧仓库转 private、接新 remote 两项待用户执行。
+**状态：2026-12-04 已完成。** 导出方式改为复制工作树（`git ls-files -co --exclude-standard`），保留未提交改动、跳过 `.gitignore` 内容（`Vendor/` 大体积二进制不进 git，侧载构建仍需从归档包恢复）；同时删除依赖 `d21903c` 的 `.github/workflows/gpl-audit.yml`。实测：新仓库 1 个提交 `6952faf`、`git cat-file -e d21903c` 失败、`upstream_refs_audit.sh . strict` 只剩迁移键的 WARN、`swift build` 通过。旧仓库转 private 待用户执行；新 remote 已于 2026-12-05 接上 `github.com/FactorCitrus/Juyue-iOS`（private），远端 3 个提交、`d21903c` 返回 422。
 
 ## Gate 4 · 换许可证与文档
 
