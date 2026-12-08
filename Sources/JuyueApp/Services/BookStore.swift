@@ -2782,15 +2782,52 @@ public enum ReviewCache {
     }
 
     public static func load(for url: URL, bookUrl: String? = nil) -> Data? {
-        if let bookUrl {
-            let bookPath = bookFile(for: url, bookUrl: bookUrl)
-            if FileManager.default.fileExists(atPath: bookPath.path) {
-                return try? Data(contentsOf: bookPath)
-            }
+        storedData(for: url, bookUrl: bookUrl)?.data
+    }
+
+    /// 缓存条目带落盘时间：过期也照常返回，由 UI 标「缓存 / 离线」而不是把内容顶掉。
+    public struct CachedEntry {
+        public let data: Data
+        public let storedAt: Date
+        public let isStale: Bool
+    }
+
+    public static func loadEntry(
+        for url: URL,
+        bookUrl: String? = nil,
+        kind: ReviewCachePolicy.Kind = .chapter
+    ) -> CachedEntry? {
+        guard let stored = storedData(for: url, bookUrl: bookUrl) else { return nil }
+        return CachedEntry(
+            data: stored.data,
+            storedAt: stored.date,
+            isStale: ReviewCachePolicy.isStale(storedAt: stored.date, kind: kind)
+        )
+    }
+
+    public static func ageLabel(since date: Date) -> String {
+        let minutes = max(0, Int(Date().timeIntervalSince(date) / 60))
+        if minutes < 1 { return "刚刚" }
+        if minutes < 60 { return "\(minutes) 分钟前" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours) 小时前" }
+        return "\(hours / 24) 天前"
+    }
+
+    private static func storedData(for url: URL, bookUrl: String?) -> (data: Data, date: Date)? {
+        let candidates: [URL?] = [
+            bookUrl.map { bookFile(for: url, bookUrl: $0) },
+            legacyFile(for: url)
+        ]
+        let fm = FileManager.default
+        for path in candidates.compactMap({ $0 }) {
+            guard fm.fileExists(atPath: path.path),
+                  let data = try? Data(contentsOf: path) else { continue }
+            let date = (try? fm.attributesOfItem(atPath: path.path)[.modificationDate]) as? Date
+                ?? Date(timeIntervalSince1970: 0)
+            return (data, date)
         }
-        let path = legacyFile(for: url)
-        guard FileManager.default.fileExists(atPath: path.path) else { return nil }
-        return try? Data(contentsOf: path)
+        return nil
     }
 
     public static func hasCache(for url: URL, bookUrl: String? = nil) -> Bool {
@@ -2937,7 +2974,9 @@ public enum ReviewCache {
             if hasCache(for: api, bookUrl: bookUrl), !shouldRefetch { continue }
 
             do {
-                let (data, _) = try await URLSession.shared.data(for: request(api, header: header))
+                let parsed = NetworkClient.ParsedRequest(url: api, method: "GET", headers: header, body: nil)
+                let response = try await ReviewTransport.fetch(parsed: parsed)
+                let data = response.data
                 guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       object["data"] != nil else { continue }
                 let destination = bookUrl.map { bookFileForWriting(for: api, bookUrl: $0) } ?? legacyFile(for: api)
@@ -3028,8 +3067,10 @@ public enum ReviewCache {
         force: Bool
     ) async -> [URL] {
         try? await Task.sleep(nanoseconds: 200_000_000)
-        guard let (data, _) = try? await URLSession.shared.data(for: request(url, header: header)),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let response = try? await ReviewTransport.fetch(
+                  parsed: NetworkClient.ParsedRequest(url: url, method: "GET", headers: header, body: nil)
+              ),
+              let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any],
               var payload = object["data"] as? [String: Any],
               let replies = payload["replies"] as? [[String: Any]] else { return [] }
         payload["replies"] = Array(replies.prefix(replyKeepLimit))

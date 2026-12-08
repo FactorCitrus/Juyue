@@ -1760,23 +1760,27 @@ public enum ReviewMarkerParser {
         let source = text as NSString
         return regex.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in
             guard let count = Int(source.substring(with: match.range(at: 1))) else { return nil }
-            return CommentMarker(
-                count: count,
-                url: decodedURL(source.substring(with: match.range(at: 2))),
-                range: match.range
-            )
+            let url = decodedURL(source.substring(with: match.range(at: 2)))
+            guard isUsableReviewURL(url) else { return nil }
+            return CommentMarker(count: count, url: url, range: match.range)
         }
     }
 
     public static func chapters(in text: String) -> [ChapterMarker] {
         guard let regex = chapterRegex else { return [] }
         let source = text as NSString
-        return regex.matches(in: text, range: NSRange(location: 0, length: source.length)).map { match in
-            ChapterMarker(
-                url: decodedURL(source.substring(with: match.range(at: 1))),
-                range: match.range
-            )
+        return regex.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in
+            let url = decodedURL(source.substring(with: match.range(at: 1)))
+            guard isUsableReviewURL(url) else { return nil }
+            return ChapterMarker(url: url, range: match.range)
         }
+    }
+
+    /// 评论入口只认 http/https：空地址和自定义协议点了也打不开，别生成死入口。
+    public static func isUsableReviewURL(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let scheme = URL(string: trimmed)?.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
     }
 
     /// 一行里可能挤着多条段评 / 本章说 / 神评标记（HTML 段落边界丢失时整章并成一行）。
@@ -1790,18 +1794,22 @@ public enum ReviewMarkerParser {
         if let regex = commentRegex {
             for match in regex.matches(in: line, range: full) {
                 guard let count = Int(source.substring(with: match.range(at: 1))) else { continue }
+                let url = decodedURL(source.substring(with: match.range(at: 2)))
+                guard isUsableReviewURL(url) else { continue }
                 hits.append(MarkerHit(
                     range: match.range,
                     commentCount: count,
-                    commentURL: decodedURL(source.substring(with: match.range(at: 2)))
+                    commentURL: url
                 ))
             }
         }
         if let regex = chapterRegex {
             for match in regex.matches(in: line, range: full) {
+                let url = decodedURL(source.substring(with: match.range(at: 1)))
+                guard isUsableReviewURL(url) else { continue }
                 hits.append(MarkerHit(
                     range: match.range,
-                    chapterURL: decodedURL(source.substring(with: match.range(at: 1)))
+                    chapterURL: url
                 ))
             }
         }
@@ -1811,7 +1819,7 @@ public enum ReviewMarkerParser {
                 hits.append(MarkerHit(range: match.range, godReview: review))
             }
         }
-        guard !hits.isEmpty else { return [Segment(text: line)] }
+        guard !hits.isEmpty else { return [Segment(text: removingResidualMarkers(line))] }
         hits.sort { $0.range.location < $1.range.location }
 
         var segments: [Segment] = []
@@ -1870,7 +1878,7 @@ public enum ReviewMarkerParser {
     private static func godReview(from body: String) -> GodReview? {
         let parts = body.components(separatedBy: "\u{1F}")
         let text = decodeBase64(parts.first ?? "") ?? ""
-        let url = parts.count > 1 ? parts[1] : ""
+        let url = parts.count > 1 ? decodedURL(parts[1]) : ""
         let imageURL = parts.count > 2 ? decodeBase64(parts[2]) : nil
         guard !text.isEmpty || imageURL != nil else { return nil }
         return GodReview(text: text, imageURL: imageURL, url: url)

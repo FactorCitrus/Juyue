@@ -86,7 +86,7 @@ struct SourceCheckView: View {
                 }
                 .foregroundColor(running ? .red : .accentColor)
             } footer: {
-                Text("逐源执行搜索、详情、目录、正文，不修改书源本身。源数量多时耗时较长，可随时停止。")
+                Text("挨个源跑一遍搜索、详情、目录、正文，不会改书源本身。源多了慢一些，想停随时停。")
             }
             .appThemedRows()
 

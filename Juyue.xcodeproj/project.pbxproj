@@ -781,7 +781,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>5.2.2</string>
+				<string>5.2.5</string>
 				<key>DEVELOPMENT_TEAM</key>
 				<string></string>
 				<key>ENABLE_PREVIEWS</key>
@@ -803,7 +803,7 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks</string>
 				<key>MARKETING_VERSION</key>
-				<string>5.2.2</string>
+				<string>5.2.5</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.factorcitrus.juyue</string>
 				<key>PRODUCT_NAME</key>
@@ -1043,6 +1043,7 @@
 				<string>4377AEE29C13CD8A50BCE5ED</string>
 				<string>F0C53723296C1E6154487D29</string>
 				<string>D95D9842427CC058D95C4B9B</string>
+				<string>CC02BB0000000000000002F1</string>
 				<string>CDBED0CE99550E76E8C8289F</string>
 				<string>3B768B619B0210A4736D26A8</string>
 				<string>6D7D36E9CE95310A505E15F8</string>
@@ -1244,6 +1245,7 @@
 				<string>2E388E06F74E5C9FEC67769D</string>
 				<string>B1C7E19B0FB4DA41C274CF7E</string>
 				<string>D1EF1C8C18FB34521D455AFE</string>
+				<string>CC02BB0000000000000002F2</string>
 				<string>693E36E8C52830695B0CE7EC</string>
 				<string>B86B23534EC597EFC8CEABA4</string>
 				<string>5B7B1A8C8F5EC703DBE64ABB</string>
@@ -1789,6 +1791,13 @@
 			<key>isa</key>
 			<string>PBXBuildFile</string>
 		</dict>
+		<key>CC02BB0000000000000002F2</key>
+		<dict>
+			<key>fileRef</key>
+			<string>CC02BB0000000000000002F1</string>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+		</dict>
 		<key>D4AEC2B371DB0CC4F226A50B</key>
 		<dict>
 			<key>fileRef</key>
@@ -1833,6 +1842,17 @@
 			<string>JuyueApp.app</string>
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
+		</dict>
+		<key>CC02BB0000000000000002F1</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Sources/JuyueCore/Service/ReviewService.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
 		</dict>
 		<key>D95D9842427CC058D95C4B9B</key>
 		<dict>
@@ -1917,7 +1937,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>5.2.2</string>
+				<string>5.2.5</string>
 				<key>DEVELOPMENT_TEAM</key>
 				<string></string>
 				<key>ENABLE_PREVIEWS</key>
@@ -1939,7 +1959,7 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks</string>
 				<key>MARKETING_VERSION</key>
-				<string>5.2.2</string>
+				<string>5.2.5</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.factorcitrus.juyue</string>
 				<key>PRODUCT_NAME</key>
@@ -1998,7 +2018,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>5.2.2</string>
+				<string>5.2.5</string>
 				<key>DEVELOPMENT_TEAM</key>
 				<string></string>
 				<key>ENABLE_PREVIEWS</key>
@@ -2022,7 +2042,7 @@
 				<key>LD_RUNPATH_SEARCH_PATHS</key>
 				<string>$(inherited) @executable_path/Frameworks</string>
 				<key>MARKETING_VERSION</key>
-				<string>5.2.2</string>
+				<string>5.2.5</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>com.factorcitrus.juyue.reader</string>
 				<key>PRODUCT_NAME</key>

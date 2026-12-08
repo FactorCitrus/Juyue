@@ -2,7 +2,7 @@
 
 ## 分支与身份
 
-- 商店分支：同一源码仓库（`main`）+ Xcode `AppStore` 配置 / `JuyueReader` scheme
+- 商店分支：私有仓库 `FactorCitrus/Juyue-AppStore` 的 `main`（与门面仓 `Juyue` 同一源码树）+ Xcode `AppStore` 配置 / `JuyueReader` scheme
 - Bundle ID：`com.factorcitrus.juyue.reader`
 - 显示名：橘阅阅读器
 - 版本：由 `VERSION` 与工程 build settings 决定

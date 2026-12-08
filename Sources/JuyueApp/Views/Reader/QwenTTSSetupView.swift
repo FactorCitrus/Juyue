@@ -80,7 +80,7 @@ struct CustomTTSSetupView: View {
             } header: {
                 Text("名称")
             } footer: {
-                Text("仅用于列表显示，与请求地址无关。")
+                Text("只在列表里显示，跟请求地址没关系。")
             }
             .appThemedRows()
 
@@ -110,7 +110,7 @@ struct CustomTTSSetupView: View {
                 Text("地址模板")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("`{{speakText}}` 为当前段落文本，`{{speakSpeed}}` 为语速（10 = 1.0×）。文本含 `&`、`?` 时需套一层 `{{java.encodeURI(...)}}`，否则查询串会被截断。")
+                    Text("`{{speakText}}` 是当前这段的文字，`{{speakSpeed}}` 是语速（10 = 1.0×）。文字里带 `&` 或 `?` 就套一层 `{{java.encodeURI(...)}}`，不套的话查询串会被截断。")
                     Text("要在请求头里带 Key，地址后面跟一段 JSON：`,{\"headers\":{\"Authorization\":\"Bearer xxx\"}}`")
                 }
                 .font(.caption2)
@@ -129,7 +129,7 @@ struct CustomTTSSetupView: View {
             } header: {
                 Text("测活（可选）")
             } footer: {
-                Text("仅接受 200–299，响应原样显示。留空则跳过测试，以试听是否出声为准。")
+                Text("返回 200–299 才算通，响应原样贴出来。留空就不测，直接看试听听不听得到。")
             }
             .appThemedRows()
 
@@ -157,7 +157,7 @@ struct CustomTTSSetupView: View {
             } header: {
                 Text("展开后的样子")
             } footer: {
-                Text("试听使用上方样例文本。整章共用同一音色，按角色换声需要系统语音。")
+                Text("试听念的是上面那段样例。整章共用同一个音色，要按角色换声只能用系统语音。")
             }
             .appThemedRows()
 
@@ -171,7 +171,7 @@ struct CustomTTSSetupView: View {
                 if let problem = CustomTTSSetup.validate(template) {
                     Text(problem).font(.caption2).foregroundColor(.red)
                 } else {
-                    Text("保存后可在「管理语音引擎」修改或删除。")
+                    Text("保存后想改想删，去「管理语音引擎」。")
                         .font(.caption2)
                         .foregroundColor(theme.palette.secondaryInk)
                 }

@@ -1629,11 +1629,13 @@ struct ReaderCommentsSheet: View {
     let chapterTitle: String
     let items: [ReaderCommentItem]
     let chapterURL: String?
+    var ruleContext: RuleReviewContext? = nil
     var bookUrl: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var target: ReviewTarget?
+    @State private var hotReviews: [ReviewItem] = []
 
     var body: some View {
         let palette = NieRPalette(colorScheme)
@@ -1652,30 +1654,46 @@ struct ReaderCommentsSheet: View {
 
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: 14) {
+                        if !hotReviews.isEmpty {
+                            NieRSectionTitle(
+                                palette: palette,
+                                index: "00",
+                                title: "HOT REVIEWS",
+                                trailing: "\(hotReviews.count)"
+                            )
+                            .padding(.horizontal, 16)
+
+                            ForEach(hotReviews) { review in
+                                NieRPanel(palette: palette) {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(review.content)
+                                            .font(.system(size: 13))
+                                            .foregroundColor(palette.ink)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        if let time = review.time {
+                                            Text(time)
+                                                .font(.system(size: 9, design: .monospaced))
+                                                .foregroundColor(palette.muted)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                            }
+                        }
+
                         if let chapterURL {
                             Button {
                                 target = ReviewTarget(url: chapterURL, title: "本章说")
                             } label: {
-                                NieRPanel(palette: palette, raised: true) {
-                                    HStack(spacing: 10) {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("CHAPTER")
-                                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                                .tracking(0.8)
-                                                .foregroundColor(palette.accent)
-                                            Text("本章说 · 全部评论")
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .foregroundColor(palette.ink)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "text.bubble")
-                                            .font(.system(size: 14))
-                                            .foregroundColor(palette.accent)
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundColor(palette.muted)
-                                    }
-                                }
+                                chapterEntryPanel(palette)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                        } else if let ruleContext {
+                            Button {
+                                target = ReviewTarget(title: "本章说", rule: ruleContext)
+                            } label: {
+                                chapterEntryPanel(palette)
                             }
                             .buttonStyle(.plain)
                             .padding(.horizontal, 16)
@@ -1683,7 +1701,7 @@ struct ReaderCommentsSheet: View {
 
                         NieRSectionTitle(
                             palette: palette,
-                            index: "02",
+                            index: "01",
                             title: "PARAGRAPH NODES",
                             trailing: "\(items.count)"
                         )
@@ -1738,13 +1756,51 @@ struct ReaderCommentsSheet: View {
         .sheet(item: $target) { target in
             NativeCommentListSheet(target: target, bookUrl: bookUrl)
         }
+        .task { await loadHotReviews() }
+    }
+
+    private func chapterEntryPanel(_ palette: NieRPalette) -> some View {
+        NieRPanel(palette: palette, raised: true) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CHAPTER")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundColor(palette.accent)
+                    Text("本章说 · 全部评论")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(palette.ink)
+                }
+                Spacer()
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 14))
+                    .foregroundColor(palette.accent)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(palette.muted)
+            }
+        }
+    }
+
+    private func loadHotReviews() async {
+        guard let ruleContext else { return }
+        do {
+            let items = try await RuleReviewProvider.hotItems(context: ruleContext)
+            hotReviews = items
+            if !items.isEmpty {
+                AppLog.write("[review] provider=rule hot items=\(items.count)")
+            }
+        } catch {
+            AppLog.write("[review] provider=rule hot 失败 error=\(error)")
+        }
     }
 }
 
 private struct ReviewTarget: Identifiable {
     let id = UUID()
-    let url: String
+    var url: String = ""
     let title: String
+    var rule: RuleReviewContext? = nil
 }
 
 private struct NativeCommentListSheet: View {
@@ -1753,18 +1809,30 @@ private struct NativeCommentListSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
-    @State private var comments: [ReviewComment] = []
+    @State private var comments: [ReviewItem] = []
     @State private var total = 0
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var errorText: String?
+    @State private var cacheInfo: String?
     @State private var cursor = ""
     @State private var hasMore = false
     @State private var sortHot = true
     @State private var expandedComments: Set<String> = []
-    @State private var replies: [String: [ReviewReply]] = [:]
+    @State private var replies: [String: [ReviewItem]] = [:]
     @State private var replyCursor: [String: String] = [:]
     @State private var replyHasMore: Set<String> = []
+
+    private var isRuleSource: Bool { target.rule != nil }
+
+    private var headerSubtitle: String {
+        var parts: [String] = []
+        if total > 0 {
+            parts.append(isRuleSource ? "\(total) RECORDS" : "\(total) RECORDS · \(sortHot ? "HOT" : "LATEST")")
+        }
+        if let cacheInfo { parts.append(cacheInfo) }
+        return parts.isEmpty ? "NO RECORDS" : parts.joined(separator: " · ")
+    }
 
     var body: some View {
         let palette = NieRPalette(colorScheme)
@@ -1776,32 +1844,34 @@ private struct NativeCommentListSheet: View {
                     palette: palette,
                     kicker: "REVIEW LOG",
                     title: target.title,
-                    subtitle: total > 0 ? "\(total) RECORDS · \(sortHot ? "HOT" : "LATEST")" : "NO RECORDS"
+                    subtitle: headerSubtitle
                 ) {
                     dismiss()
                 }
 
                 HStack {
-                    Text(sortHot ? "SORT / HOT" : "SORT / LATEST")
+                    Text(isRuleSource ? "SOURCE / RULE" : (sortHot ? "SORT / HOT" : "SORT / LATEST"))
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .tracking(0.8)
                         .foregroundColor(palette.muted)
                     Spacer()
-                    Button {
-                        sortHot.toggle()
-                        Task { await load(reset: true) }
-                    } label: {
-                        Text(sortHot ? "最热" : "最新")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundColor(palette.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .overlay(
-                                Rectangle()
-                                    .stroke(palette.accent.opacity(0.5), lineWidth: 0.6)
-                            )
+                    if !isRuleSource {
+                        Button {
+                            sortHot.toggle()
+                            Task { await load(reset: true) }
+                        } label: {
+                            Text(sortHot ? "最热" : "最新")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundColor(palette.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(palette.accent.opacity(0.5), lineWidth: 0.6)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                     Button {
                         Task { await load(reset: true) }
                     } label: {
@@ -1908,7 +1978,7 @@ private struct NativeCommentListSheet: View {
 
     private func commentCard(
         index: Int,
-        comment: ReviewComment,
+        comment: ReviewItem,
         palette: NieRPalette
     ) -> some View {
         NieRPanel(palette: palette) {
@@ -1917,12 +1987,12 @@ private struct NativeCommentListSheet: View {
                     Text(String(format: "%02d", index + 1))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(palette.accent)
-                    avatarView(comment.user, size: 18)
-                    Text(comment.user?.user_name ?? "匿名")
+                    avatarView(comment.avatar, size: 18)
+                    Text(comment.name.isEmpty ? "匿名" : comment.name)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(palette.ink)
                     Spacer()
-                    if let likes = comment.like_count, likes > 0 {
+                    if let likes = comment.likes, likes > 0 {
                         HStack(spacing: 3) {
                             Image(systemName: "heart")
                             Text("\(likes)")
@@ -1936,28 +2006,23 @@ private struct NativeCommentListSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
 
-                if let image = comment.image_url, let url = resolvedImageURL(image) {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFit()
-                        } else if phase.error == nil {
-                            ProgressView().frame(height: 60)
-                        }
-                    }
-                    .frame(maxHeight: 180)
+                if let image = comment.imageURL, let url = resolvedImageURL(image) {
+                    ChapterImageView(urlString: url.absoluteString, referer: target.url)
+                        .frame(maxHeight: 180)
                 }
 
                 NieRDivider(palette: palette)
 
                 HStack(spacing: 10) {
-                    if let time = comment.create_time {
+                    if let time = comment.time {
                         Text(time)
                     }
-                    if let replies = comment.reply_count, replies > 0 {
+                    if comment.replyCount > 0 {
                         Button(expandedComments.contains(comment.id)
                                ? "收起回复"
-                               : "\(replies) 回复") {
+                               : "\(comment.replyCount) 回复") {
                             toggleReplies(comment)
                         }
                         .buttonStyle(.plain)
@@ -1972,21 +2037,18 @@ private struct NativeCommentListSheet: View {
                         ForEach(replies[comment.id] ?? []) { reply in
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 4) {
-                                    avatarView(reply.user, size: 16)
-                                    Text(reply.user?.user_name ?? "匿名")
+                                    avatarView(reply.avatar, size: 16)
+                                    Text(reply.name.isEmpty ? "匿名" : reply.name)
                                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                                         .foregroundColor(palette.muted)
                                 }
                                 Text(commentText(reply.content))
                                     .font(.system(size: 12))
                                     .foregroundColor(palette.ink.opacity(0.9))
-                                if let image = reply.image_url, let url = resolvedImageURL(image) {
-                                    AsyncImage(url: url) { phase in
-                                        if let image = phase.image {
-                                            image.resizable().scaledToFit()
-                                        }
-                                    }
-                                    .frame(maxHeight: 120)
+                                    .textSelection(.enabled)
+                                if let image = reply.imageURL, let url = resolvedImageURL(image) {
+                                    ChapterImageView(urlString: url.absoluteString, referer: target.url)
+                                        .frame(maxHeight: 120)
                                 }
                             }
                             .padding(.leading, 10)
@@ -2013,8 +2075,8 @@ private struct NativeCommentListSheet: View {
     }
 
     @ViewBuilder
-    private func avatarView(_ user: ReviewUser?, size: CGFloat = 24) -> some View {
-        if let raw = user?.user_avatar, let url = resolvedImageURL(raw) {
+    private func avatarView(_ raw: String?, size: CGFloat = 24) -> some View {
+        if let raw, let url = resolvedImageURL(raw) {
             if let bookUrl, let data = AvatarCache.load(for: url, bookUrl: bookUrl),
                let image = platformImage(data) {
                 image
@@ -2060,7 +2122,7 @@ private struct NativeCommentListSheet: View {
         if let url = URL(string: raw), url.scheme != nil {
             return url
         }
-        return URL(string: raw, relativeTo: URL(string: target.url))?.absoluteURL
+        return URL(string: raw, relativeTo: URL(string: target.rule?.chapterUrl ?? target.url))?.absoluteURL
     }
 
     private func load(reset: Bool) async {
@@ -2068,48 +2130,95 @@ private struct NativeCommentListSheet: View {
             isLoading = true
             cursor = ""
             comments = []
+            cacheInfo = nil
         } else {
             isLoadingMore = true
         }
         errorText = nil
-        guard let api = reviewAPIURL(from: target.url, cursor: cursor) else {
-            AppLog.write("[评论] 地址无法解析 title=\(target.title)")
-            errorText = "评论地址无法解析"
+        let started = Date()
+
+        if let context = target.rule {
+            if reset { total = 0 }
+            do {
+                let items = try await RuleReviewProvider.items(context: context)
+                comments = items
+                total = items.count
+                hasMore = false
+                AppLog.write("[review] provider=rule host=\(providerHost(context: context)) items=\(items.count) \(costMS(started))ms")
+            } catch let error as ReviewError {
+                errorText = error.message
+                AppLog.write("[review] provider=rule 失败 error=\(error) \(costMS(started))ms")
+            } catch {
+                errorText = ReviewError.classify(error).message
+                AppLog.write("[review] provider=rule 失败 error=\(error.localizedDescription) \(costMS(started))ms")
+            }
             isLoading = false
             isLoadingMore = false
             return
         }
+
+        guard let api = reviewAPIURL(from: target.url, cursor: cursor),
+              let parsed = NetworkClient.parseJuyueUrl(api.absoluteString) else {
+            errorText = ReviewError.badURL.message
+            AppLog.write("[review] provider=marker 地址无法解析 host=\(target.title)")
+            isLoading = false
+            isLoadingMore = false
+            return
+        }
+        let cacheKind: ReviewCachePolicy.Kind = sortHot
+            ? .hot
+            : (target.title == "段评" ? .paragraph : .chapter)
+
+        // 缓存优先：书源没登录或断网时，之前抓过的评论还能看
+        if reset, let entry = ReviewCache.loadEntry(for: api, bookUrl: bookUrl, kind: cacheKind),
+           let page = try? MarkerReviewProvider.page(from: entry.data) {
+            comments = page.items
+            total = page.total
+            cursor = page.nextCursor ?? ""
+            hasMore = page.hasMore
+            cacheInfo = (entry.isStale ? "缓存已过期 · " : "缓存 · ")
+                + ReviewCache.ageLabel(since: entry.storedAt)
+            AppLog.write("[review] provider=marker 缓存命中 host=\(providerHost(url: api)) items=\(comments.count) stale=\(entry.isStale)")
+        }
+
         do {
-            // 缓存优先：书源没登录或断网时，之前抓过的评论还能看
-            if reset, let cachedData = ReviewCache.load(for: api, bookUrl: bookUrl),
-               let cachedEnvelope = try? JSONDecoder().decode(ReviewEnvelope.self, from: cachedData) {
-                comments = cachedEnvelope.data?.comments ?? []
-                total = cachedEnvelope.data?.total ?? comments.count
-                cursor = cachedEnvelope.data?.next_cursor ?? ""
-                hasMore = cachedEnvelope.data?.has_more == true && cursor != ""
-                AppLog.write("[评论] 先给缓存 title=\(target.title) \(comments.count) 条")
-            }
-            let (data, _) = try await URLSession.shared.data(from: api)
-            let envelope = try JSONDecoder().decode(ReviewEnvelope.self, from: data)
-            let page = envelope.data?.comments ?? []
+            let response = try await ReviewTransport.fetch(parsed: parsed)
+            let page = try MarkerReviewProvider.page(from: response.data)
             let existing = Set(comments.map(\.id))
-            comments += page.filter { !existing.contains($0.id) }
-            total = envelope.data?.total ?? comments.count
-            cursor = envelope.data?.next_cursor ?? ""
-            hasMore = envelope.data?.has_more == true && cursor != ""
-            ReviewCache.store(data, for: api, bookUrl: bookUrl)
-            AppLog.write("[评论] 加载完成 title=\(target.title) 当前 \(comments.count) 条 / 总数 \(total)")
-        } catch {
-            // 有缓存就留在缓存上，别拿一条报错把内容顶掉
+            comments += page.items.filter { !existing.contains($0.id) }
+            total = page.total
+            cursor = page.nextCursor ?? ""
+            hasMore = page.hasMore
+            ReviewCache.store(response.data, for: api, bookUrl: bookUrl)
+            cacheInfo = nil
+            AppLog.write("[review] provider=marker host=\(providerHost(url: api)) status=\(response.statusCode) items=\(comments.count) \(costMS(started))ms")
+        } catch let error as ReviewError {
             if comments.isEmpty {
-                AppLog.write("[评论] 加载失败 title=\(target.title) error=\(error.localizedDescription)")
-                errorText = "加载失败：\(error.localizedDescription)"
+                errorText = error.message
+                AppLog.write("[review] provider=marker 失败 host=\(providerHost(url: api)) error=\(error) \(costMS(started))ms")
             } else {
-                AppLog.write("[评论] 网络失败，继续用缓存 title=\(target.title) \(comments.count) 条 error=\(error.localizedDescription)")
+                cacheInfo = "离线 · 缓存于 " + (ReviewCache.loadEntry(for: api, bookUrl: bookUrl, kind: cacheKind)
+                    .map { ReviewCache.ageLabel(since: $0.storedAt) } ?? "刚刚")
+                AppLog.write("[review] provider=marker 失败，保留缓存 host=\(providerHost(url: api)) error=\(error)")
             }
+        } catch {
+            if comments.isEmpty { errorText = ReviewError.classify(error).message }
+            AppLog.write("[review] provider=marker 失败 error=\(error.localizedDescription)")
         }
         isLoading = false
         isLoadingMore = false
+    }
+
+    private func costMS(_ started: Date) -> Int {
+        Int(Date().timeIntervalSince(started) * 1000)
+    }
+
+    private func providerHost(url: URL) -> String {
+        ReviewTransport.redacted(url)
+    }
+
+    private func providerHost(context: RuleReviewContext) -> String {
+        URL(string: context.chapterUrl)?.host ?? "?"
     }
 
     private func reviewAPIURL(from raw: String, cursor: String) -> URL? {
@@ -2134,7 +2243,7 @@ private struct NativeCommentListSheet: View {
         return components.url
     }
 
-    private func toggleReplies(_ comment: ReviewComment) {
+    private func toggleReplies(_ comment: ReviewItem) {
         if expandedComments.contains(comment.id) {
             expandedComments.remove(comment.id)
         } else {
@@ -2147,38 +2256,35 @@ private struct NativeCommentListSheet: View {
 
     private func loadReplies(commentID: String, reset: Bool) async {
         if reset, let cached = ReviewCache.loadReply(commentID: commentID, bookUrl: bookUrl),
-           let envelope = try? JSONDecoder().decode(ReviewEnvelope.self, from: cached) {
-            let page = envelope.data?.replies ?? []
-            if !page.isEmpty {
-                replies[commentID] = page
-                replyCursor[commentID] = envelope.data?.next_cursor ?? ""
-                if envelope.data?.has_more == true, envelope.data?.next_cursor != nil {
-                    replyHasMore.insert(commentID)
-                }
-            }
-            AppLog.write("[评论] 回复先给缓存 comment=\(commentID) \(page.count) 条")
+           let page = try? MarkerReviewProvider.page(from: cached), !page.replies.isEmpty {
+            replies[commentID] = page.replies
+            replyCursor[commentID] = page.nextCursor ?? ""
+            if page.hasMore { replyHasMore.insert(commentID) }
         }
-        guard let api = replyAPIURL(commentID: commentID, cursor: reset ? "" : (replyCursor[commentID] ?? "")) else { return }
+        guard let api = replyAPIURL(commentID: commentID, cursor: reset ? "" : (replyCursor[commentID] ?? "")),
+              let parsed = NetworkClient.parseJuyueUrl(api.absoluteString) else { return }
         do {
-            let (data, _) = try await URLSession.shared.data(from: api)
-            let envelope = try JSONDecoder().decode(ReviewEnvelope.self, from: data)
-            let page = envelope.data?.replies ?? []
+            let response = try await ReviewTransport.fetch(parsed: parsed)
+            let page = try MarkerReviewProvider.page(from: response.data)
             if reset {
-                replies[commentID] = page
+                replies[commentID] = page.replies
             } else {
-                replies[commentID, default: []] += page
+                replies[commentID, default: []] += page.replies
             }
-            replyCursor[commentID] = envelope.data?.next_cursor ?? ""
-            if envelope.data?.has_more == true, envelope.data?.next_cursor != nil {
+            replyCursor[commentID] = page.nextCursor ?? ""
+            if page.hasMore {
                 replyHasMore.insert(commentID)
             } else {
                 replyHasMore.remove(commentID)
             }
-            if reset, !page.isEmpty {
-                ReviewCache.storeReply(data, commentID: commentID, bookUrl: bookUrl)
+            if reset, !page.replies.isEmpty {
+                ReviewCache.storeReply(response.data, commentID: commentID, bookUrl: bookUrl)
             }
-        } catch {
+        } catch let error as ReviewError {
             // 回复失败保留原列表，不打断主评论
+            AppLog.write("[review] provider=marker 回复失败 host=\(ReviewTransport.redacted(api)) error=\(error)")
+        } catch {
+            AppLog.write("[review] provider=marker 回复失败 host=\(ReviewTransport.redacted(api)) error=\(error.localizedDescription)")
         }
     }
 
@@ -2213,45 +2319,6 @@ private struct NativeCommentListSheet: View {
         }
         return text
     }
-}
-
-private struct ReviewEnvelope: Decodable {
-    let code: Int
-    let data: ReviewData?
-}
-
-private struct ReviewData: Decodable {
-    let comments: [ReviewComment]?
-    let replies: [ReviewReply]?
-    let total: Int?
-    let has_more: Bool?
-    let next_cursor: String?
-}
-
-private struct ReviewReply: Decodable, Identifiable {
-    let reply_id: String
-    let content: String?
-    let image_url: String?
-    let like_count: Int?
-    let create_time: String?
-    let user: ReviewUser?
-    var id: String { reply_id }
-}
-
-private struct ReviewComment: Decodable, Identifiable {
-    let comment_id: String
-    let content: String?
-    let image_url: String?
-    let like_count: Int?
-    let reply_count: Int?
-    let create_time: String?
-    let user: ReviewUser?
-    var id: String { comment_id }
-}
-
-private struct ReviewUser: Decodable {
-    let user_name: String?
-    let user_avatar: String?
 }
 
 public struct BlockFrameInfo: Equatable {
@@ -2598,7 +2665,6 @@ public struct ReaderView: View {
     @State private var selectionRect: CGRect?
     /// 选中那一刻这一章的标注快照：按「取消」就还原成它
     @State private var annotationSnapshot: [BookBookmark]?
-    @State private var showReplaceInput = false
     /// 键盘占掉的高度（窗口坐标）：气泡和调色板的下边界要躲开它
     @State private var keyboardInset: CGFloat = 0
     /// 朗读条收成圆点 / 跟翻页读 / 朗读底色来源：都存盘，换书、重开都不丢
@@ -2626,7 +2692,6 @@ public struct ReaderView: View {
     @AppStorage("tts_read_cache") private var ttsReadFromCache = false
     /// 朗读面板：起读位置、跟页、底色都收在这张卡里
     @State private var showReadingPanel = false
-    @State private var replaceInput = ""
     @State private var showAggregateSearch = false
     #if os(iOS)
     /// 正文背景图：iOS 16 起从相册选（用 Any 存，避开 PhotosPickerItem 的可用性限制）
@@ -2650,6 +2715,8 @@ public struct ReaderView: View {
     @State private var paginationTracker = PaginationLayoutTracker()
     @State private var showTitleDesigner = false
     @State private var showReplaceRules = false
+    /// 气泡「替换」带进来的规则草稿，规则页打开后直接弹出编辑
+    @State private var replaceRuleDraft: ReplaceRule?
     /// 下载缓存这类「做完了」的提示，别用 errorMessage（那是错误页的开关）
     @State private var downloadHint: String? = nil
     @State private var downloadSetup: DownloadSetupRequest? = nil
@@ -2913,12 +2980,26 @@ public struct ReaderView: View {
         currentLoadedChapter?.blocks.first(where: { $0.commentCount == -1 })?.commentURL
     }
 
+    private var hasRuleReview: Bool {
+        ReviewCapabilityResolver.resolve(
+            source: effectiveSource,
+            hasMarkers: chapterCommentURL != nil || !chapterCommentItems.isEmpty
+        ).hasRule
+    }
+
+    private var ruleReviewContext: RuleReviewContext? {
+        guard hasRuleReview,
+              let source = effectiveSource,
+              let loaded = currentLoadedChapter else { return nil }
+        return RuleReviewContext(source: source, book: activeBook, chapterUrl: loaded.chapter.url)
+    }
+
     /// 分页模式的章末入口：最后一页右下角浮一个「本章说」。
     @ViewBuilder
     private var chapterCommentPill: some View {
         let pages = currentLoadedChapter?.pages.count ?? 0
         if readerConfig.pageMode != .scroll,
-           chapterCommentURL != nil,
+           chapterCommentURL != nil || hasRuleReview,
            pages > 0,
            currentPageIndex >= pages - 1,
            !showControls,
@@ -3079,7 +3160,7 @@ public struct ReaderView: View {
                             Label("段评（\(chapterCommentItems.count)）", systemImage: "bubble.left.and.bubble.right")
                         }
                     }
-                    if chapterCommentURL != nil {
+                    if chapterCommentURL != nil || hasRuleReview {
                         Button {
                             showComments = true
                         } label: {
@@ -3141,6 +3222,7 @@ public struct ReaderView: View {
                 chapterTitle: currentLoadedChapter?.chapter.title ?? "",
                 items: chapterCommentItems,
                 chapterURL: chapterCommentURL,
+                ruleContext: ruleReviewContext,
                 bookUrl: activeBook.bookUrl
             )
         }
@@ -3163,8 +3245,15 @@ public struct ReaderView: View {
                 readerConfig.chapterTitleCanvasHeight = export.canvasHeight
             }
         }
-        .sheet(isPresented: $showReplaceRules) {
-            ReplaceRulesView(bookUrl: activeBook.bookUrl, bookName: activeBook.name)
+        .sheet(isPresented: $showReplaceRules, onDismiss: { replaceRuleDraft = nil }) {
+            ReplaceRulesView(
+                bookUrl: activeBook.bookUrl,
+                bookName: activeBook.name,
+                initialDraft: replaceRuleDraft
+            ) {
+                clearParagraphSelection()
+                refreshCurrentChapter()
+            }
         }
         .sheet(item: $downloadSetup) { request in
             DownloadSetupSheet(
@@ -3186,13 +3275,6 @@ public struct ReaderView: View {
                 SearchBookView()
             }
                 .stackNavigationStyle()
-        }
-        .alert("替换这一段", isPresented: $showReplaceInput) {
-            TextField("替换成（留空 = 删除）", text: $replaceInput)
-            Button("替换") { applyParagraphReplace() }
-            Button("取消", role: .cancel) { }
-        } message: {
-            Text(String(selectedParagraphText.prefix(40)))
         }
         .task {
             readerConfig.loadLayout(for: activeBook.bookUrl)
@@ -6278,8 +6360,7 @@ public struct ReaderView: View {
 
             HStack(spacing: 10) {
                 bubbleTextAction("替换", "arrow.left.arrow.right") {
-                    replaceInput = ""
-                    showReplaceInput = true
+                    beginReplaceRule()
                 }
                 if readerConfig.pageMode != .scroll {
                     bubbleTextAction("整段", "text.alignleft") { resetToWholeParagraph() }
@@ -7344,38 +7425,19 @@ public struct ReaderView: View {
         showBookmarkHint("已清除\(name)")
     }
 
-    /// 替换：把选中段落整段换成输入的词，规则按书存，加载正文时套用
-    private func applyParagraphReplace() {
-        guard let cur = currentLoadedChapter else { return }
-        var from = currentSelectionText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var to = replaceInput
-        // 字选：只改选中那几个字，保留同一段其余内容。用整段做锚点，
-        // 免得「替换」把本章里所有相同短词一起换掉。
-        if let sel = charSelection {
-            let ns = selectedParagraphRawText as NSString
-            let relative = sel.start - selectedParagraphCharStart
-            if relative >= 0, relative + sel.length <= ns.length {
-                from = selectedParagraphRawText.trimmingCharacters(in: .whitespacesAndNewlines)
-                to = ns.replacingCharacters(in: NSRange(location: relative, length: sel.length),
-                                             with: replaceInput)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        guard !from.isEmpty else { return }
-        // 气泡里的替换直接落成「替换净化」的本书规则，之后能在规则页看到、改、停用
-        ReplaceRuleStore.shared.rules.append(ReplaceRule(
-            name: "选字替换",
-            pattern: from,
-            replacement: to,
+    /// 气泡里的「替换」：把选中文字带进净化规则编辑页，可存本书或全局
+    private func beginReplaceRule() {
+        let selected = currentSelectionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !selected.isEmpty else { return }
+        replaceRuleDraft = ReplaceRule(
+            name: "替换·\(selected.prefix(8))",
+            pattern: selected,
+            replacement: "",
             isRegex: false,
             enabled: true,
             bookUrl: activeBook.bookUrl
-        ))
-        showReplaceInput = false
-        clearParagraphSelection()
-        _ = cur
-        refreshCurrentChapter()
-        showBookmarkHint("已替换")
+        )
+        showReplaceRules = true
     }
 
     /// 正文加载时套用这本书的替换规则
@@ -7469,7 +7531,7 @@ public struct ReaderView: View {
     private var readerOverlayPresented: Bool {
         showBookmarks || showTOC || showSearch || showTTSSettings || showBookInfo
             || showSourceSwitch || showTitleDesigner || showReplaceRules
-            || showAggregateSearch || showReplaceInput || showHeaderFooterSettings
+            || showAggregateSearch || showHeaderFooterSettings
             || showComments || directCommentTarget != nil
     }
 
@@ -11139,6 +11201,16 @@ struct ImageViewerSheet: View {
         #if canImport(UIKit)
         if let image = UIImage(data: data) {
             Button {
+                ImageExport.saveToPhotos(image)
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.black.opacity(0.45)))
+            }
+            .buttonStyle(.plain)
+            Button {
                 ImageExport.share(image)
             } label: {
                 Image(systemName: "square.and.arrow.up")
@@ -11678,11 +11750,23 @@ extension UIColor {
 struct ReplaceRulesView: View {
     let bookUrl: String
     let bookName: String
+    private let onRuleSaved: (() -> Void)?
 
     @ObservedObject private var store = ReplaceRuleStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var editing: ReplaceRule?
     @State private var isNewRule = false
+
+    /// initialDraft 非空时，进来就直接弹规则编辑页
+    init(bookUrl: String, bookName: String,
+         initialDraft: ReplaceRule? = nil,
+         onRuleSaved: (() -> Void)? = nil) {
+        self.bookUrl = bookUrl
+        self.bookName = bookName
+        self.onRuleSaved = onRuleSaved
+        _editing = State(initialValue: initialDraft)
+        _isNewRule = State(initialValue: initialDraft != nil)
+    }
 
     var body: some View {
         NavigationView {
@@ -11730,12 +11814,13 @@ struct ReplaceRulesView: View {
                 }
             }
             .sheet(item: $editing) { rule in
-                ReplaceRuleEditor(rule: rule, isNew: isNewRule) { saved in
+                ReplaceRuleEditor(rule: rule, isNew: isNewRule, currentBookUrl: bookUrl) { saved in
                     if let idx = store.rules.firstIndex(where: { $0.id == saved.id }) {
                         store.rules[idx] = saved
                     } else {
                         store.rules.append(saved)
                     }
+                    onRuleSaved?()
                 }
             }
         }
@@ -11783,12 +11868,16 @@ struct ReplaceRuleEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ReplaceRule
     @State private var sample = ""
+    @State private var confirmGlobalSave = false
     private let isNew: Bool
+    private let currentBookUrl: String?
     private let onSave: (ReplaceRule) -> Void
 
-    init(rule: ReplaceRule, isNew: Bool, onSave: @escaping (ReplaceRule) -> Void) {
+    init(rule: ReplaceRule, isNew: Bool, currentBookUrl: String? = nil,
+         onSave: @escaping (ReplaceRule) -> Void) {
         _draft = State(initialValue: rule)
         self.isNew = isNew
+        self.currentBookUrl = currentBookUrl
         self.onSave = onSave
     }
 
@@ -11800,6 +11889,29 @@ struct ReplaceRuleEditor: View {
     var body: some View {
         NavigationView {
             Form {
+                Section {
+                    if let bookUrl = currentBookUrl {
+                        Picker("作用范围", selection: Binding(
+                            get: { draft.isGlobal },
+                            set: { draft.bookUrl = $0 ? nil : bookUrl }
+                        )) {
+                            Text("本书").tag(false)
+                            Text("所有书").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    } else {
+                        HStack {
+                            Text("作用范围")
+                            Spacer()
+                            Text("所有书").foregroundColor(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("作用范围")
+                } footer: {
+                    Text(draft.isGlobal ? "保存后对所有书籍生效。" : "只对当前这本书生效。")
+                }
+
                 Section(header: Text("规则")) {
                     TextField("名称（备注用，可留空）", text: $draft.name)
                     TextField("要替换的内容", text: $draft.pattern)
@@ -11818,8 +11930,6 @@ struct ReplaceRuleEditor: View {
                         .foregroundColor(.secondary)
                 } header: {
                     Text("试跑")
-                } footer: {
-                    Text(draft.isGlobal ? "全局规则，作用于所有书籍。" : "仅作用于当前书籍。")
                 }
             }
             .navigationTitle(isNew ? "新建净化规则" : "编辑净化规则")
@@ -11832,14 +11942,28 @@ struct ReplaceRuleEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        onSave(draft)
-                        dismiss()
+                        if draft.isGlobal {
+                            confirmGlobalSave = true
+                        } else {
+                            commit()
+                        }
                     }
                     .disabled(draft.pattern.isEmpty)
                 }
             }
         }
             .stackNavigationStyle()
+            .confirmationDialog("保存为全局规则？", isPresented: $confirmGlobalSave, titleVisibility: .visible) {
+                Button("保存并作用于所有书") { commit() }
+                Button("取消", role: .cancel) { }
+            } message: {
+                Text("这条规则会替换所有书籍的正文。")
+            }
+    }
+
+    private func commit() {
+        onSave(draft)
+        dismiss()
     }
 }
 

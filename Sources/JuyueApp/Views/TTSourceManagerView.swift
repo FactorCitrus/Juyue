@@ -168,7 +168,7 @@ public struct TTSourceManagerView: View {
                     Label("从剪贴板导入", systemImage: "doc.on.clipboard")
                 }
             } footer: {
-                Text("需要 Key 的服务：选发音人、填 access_token。列表外的服务走 httpTTS.json，兼容阅读格式。")
+                Text("要 Key 的服务，先挑发音人再填 access_token；表里找不到的写进 httpTTS.json，格式和阅读那边一样。")
             }
             .appThemedRows()
 
@@ -455,7 +455,7 @@ struct TTSOnlinePresetPicker: View {
                     }
                     .accessibilityIdentifier("tts.preset.custom")
                 } footer: {
-                    Text("表内没有的服务，或需调整音色参数，在此填写完整地址模板。")
+                    Text("表里没有的服务，或者想自己调音色参数，就在这里填完整地址模板。")
                         .font(.caption2)
                 }
                 .appThemedRows()

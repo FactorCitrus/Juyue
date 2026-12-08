@@ -306,4 +306,185 @@ final class ContentCompatibilityTests: XCTestCase {
         XCTAssertEqual(segments[1].godReviews[0].url, "https://example.com/r1")
         XCTAssertEqual(segments[2].text, "尾")
     }
+
+    // MARK: - 评论 URL 校验与残标记
+
+    func testReviewURLCheckerRejectsEmptyAndNonHTTP() {
+        XCTAssertTrue(ReviewMarkerParser.isUsableReviewURL("https://example.com/a"))
+        XCTAssertTrue(ReviewMarkerParser.isUsableReviewURL(" HTTP://example.com "))
+        XCTAssertFalse(ReviewMarkerParser.isUsableReviewURL(""))
+        XCTAssertFalse(ReviewMarkerParser.isUsableReviewURL("javascript:alert(1)"))
+        XCTAssertFalse(ReviewMarkerParser.isUsableReviewURL("ftp://example.com/a"))
+        XCTAssertFalse(ReviewMarkerParser.isUsableReviewURL("//example.com/a"))
+    }
+
+    func testInvalidCommentMarkerURLDoesNotLeakMarker() {
+        let line = "前文\u{E000}C\u{1F}5\u{1F}ftp://example.com/p\u{E001}后文"
+
+        let segments = ReviewMarkerParser.segments(in: line)
+
+        XCTAssertEqual(segments.count, 1)
+        XCTAssertEqual(segments[0].text, "前文后文")
+        XCTAssertEqual(segments[0].commentCount, 0)
+        XCTAssertNil(segments[0].commentURL)
+    }
+
+    func testNonHTTPChapterMarkerIsDroppedAndCleaned() {
+        let line = "正文\u{E000}H\u{1F}ftp://example.com/ch\u{E001}"
+
+        let segments = ReviewMarkerParser.segments(in: line)
+
+        XCTAssertEqual(segments.count, 1)
+        XCTAssertEqual(segments[0].text, "正文")
+        XCTAssertTrue(segments[0].chapterURLs.isEmpty)
+    }
+
+    func testGodReviewURLDecodesHTMLEntities() {
+        let godText = Data("好看".utf8).base64EncodedString()
+        let line = "正文\u{E000}G\u{1F}\(godText)\u{1F}https://example.com/r?a=1&amp;b=2\u{E001}"
+
+        let segments = ReviewMarkerParser.segments(in: line)
+
+        XCTAssertEqual(segments[0].godReviews.first?.url, "https://example.com/r?a=1&b=2")
+    }
+}
+
+// MARK: - ReviewService
+
+final class ReviewServiceTests: XCTestCase {
+    private func makeSource(rule: ReviewRule?) -> BookSource {
+        BookSource(
+            bookSourceUrl: "https://src.example",
+            bookSourceName: "测试源",
+            ruleReview: rule
+        )
+    }
+
+    private func makeBook() -> Book {
+        Book(bookUrl: "https://src.example/book/1", name: "书", author: "作者")
+    }
+
+    func testReviewErrorStatusMapping() {
+        XCTAssertEqual(ReviewError.status(401), .auth)
+        XCTAssertEqual(ReviewError.status(403), .auth)
+        XCTAssertEqual(ReviewError.status(429), .rate)
+        XCTAssertEqual(ReviewError.status(503), .server)
+        XCTAssertEqual(ReviewError.status(404), .http(404))
+    }
+
+    func testReviewErrorRetryPolicy() {
+        XCTAssertTrue(ReviewError.offline.isRetryable)
+        XCTAssertTrue(ReviewError.timeout.isRetryable)
+        XCTAssertTrue(ReviewError.server.isRetryable)
+        XCTAssertFalse(ReviewError.auth.isRetryable)
+        XCTAssertFalse(ReviewError.rate.isRetryable)
+        XCTAssertFalse(ReviewError.parse.isRetryable)
+        XCTAssertFalse(ReviewError.badURL.isRetryable)
+    }
+
+    func testReviewErrorClassifyURLError() {
+        XCTAssertEqual(ReviewError.classify(URLError(.timedOut)), .timeout)
+        XCTAssertEqual(ReviewError.classify(URLError(.notConnectedToInternet)), .offline)
+        XCTAssertEqual(ReviewError.classify(DecodingError.dataCorrupted(
+            .init(codingPath: [], debugDescription: "x")
+        )), .parse)
+    }
+
+    func testReviewCachePolicyTTL() {
+        let stored = Date(timeIntervalSince1970: 1_000_000)
+        let now23h = stored.addingTimeInterval(23 * 3600)
+        let now25h = stored.addingTimeInterval(25 * 3600)
+        let now7h = stored.addingTimeInterval(7 * 3600)
+
+        XCTAssertFalse(ReviewCachePolicy.isStale(storedAt: stored, kind: .paragraph, now: now23h))
+        XCTAssertTrue(ReviewCachePolicy.isStale(storedAt: stored, kind: .chapter, now: now25h))
+        XCTAssertFalse(ReviewCachePolicy.isStale(storedAt: stored, kind: .hot, now: stored.addingTimeInterval(5 * 3600)))
+        XCTAssertTrue(ReviewCachePolicy.isStale(storedAt: stored, kind: .hot, now: now7h))
+    }
+
+    func testCapabilityResolver() {
+        var rule = ReviewRule()
+        rule.reviewUrl = "https://src.example/review"
+
+        XCTAssertEqual(ReviewCapabilityResolver.resolve(source: makeSource(rule: nil), hasMarkers: false), .none)
+        XCTAssertEqual(ReviewCapabilityResolver.resolve(source: makeSource(rule: rule), hasMarkers: false), .rule)
+        XCTAssertEqual(ReviewCapabilityResolver.resolve(source: makeSource(rule: nil), hasMarkers: true), .marker)
+        XCTAssertEqual(ReviewCapabilityResolver.resolve(source: makeSource(rule: rule), hasMarkers: true), .both)
+    }
+
+    func testMarkerProviderMapsEnvelope() throws {
+        let json = """
+        {"code":0,"data":{"comments":[{"comment_id":"c1","content":"好看","like_count":3,"reply_count":1,"create_time":"12-08","user":{"user_name":"A","user_avatar":"https://a/x.png"}}],"replies":[{"reply_id":"r1","content":"同感","user":{"user_name":"B"}}],"total":9,"has_more":true,"next_cursor":"abc"}}
+        """
+
+        let page = try MarkerReviewProvider.page(from: Data(json.utf8))
+
+        XCTAssertEqual(page.items.count, 1)
+        XCTAssertEqual(page.items[0].id, "c1")
+        XCTAssertEqual(page.items[0].name, "A")
+        XCTAssertEqual(page.items[0].likes, 3)
+        XCTAssertEqual(page.items[0].replyCount, 1)
+        XCTAssertEqual(page.replies.count, 1)
+        XCTAssertEqual(page.total, 9)
+        XCTAssertEqual(page.nextCursor, "abc")
+        XCTAssertTrue(page.hasMore)
+    }
+
+    func testMarkerProviderEmptyDataIsEmptyPage() throws {
+        let page = try MarkerReviewProvider.page(from: Data(#"{"code":0,"data":null}"#.utf8))
+        XCTAssertTrue(page.items.isEmpty)
+        XCTAssertFalse(page.hasMore)
+    }
+
+    func testMarkerProviderBadJSONThrowsParse() {
+        XCTAssertThrowsError(try MarkerReviewProvider.page(from: Data("nope".utf8))) { error in
+            XCTAssertEqual(error as? ReviewError, .parse)
+        }
+    }
+
+    func testRuleProviderMapsHTMLList() throws {
+        var rule = ReviewRule()
+        rule.reviewUrl = "https://src.example/review"
+        rule.contentRule = "class.review@text"
+        let html = #"<div class="review">第一条</div><div class="review">第二条</div>"#
+
+        let items = try RuleReviewProvider.items(
+            fromBody: html,
+            baseUrl: "https://src.example/chapter/1",
+            source: makeSource(rule: rule)
+        )
+
+        XCTAssertEqual(items.map(\.content), ["第一条", "第二条"])
+        XCTAssertTrue(items.allSatisfy { $0.id.hasPrefix("rule-") })
+    }
+
+    func testRuleProviderHotItemsUseListRule() {
+        var hot = InlineHotReview()
+        hot.listRule = "class.hot@li"
+        hot.contentRule = "tag.p@text"
+        let html = #"<ul class="hot"><li><p>热一</p></li><li><p>热二</p></li></ul>"#
+
+        let items = RuleReviewProvider.hotItems(
+            fromBody: html,
+            baseUrl: "https://src.example/chapter/1",
+            hot: hot,
+            source: makeSource(rule: nil)
+        )
+
+        XCTAssertEqual(items.map(\.content), ["热一", "热二"])
+        XCTAssertTrue(items.allSatisfy(\.isHot))
+    }
+
+    func testRuleProviderMissingContentRuleThrowsParse() {
+        var rule = ReviewRule()
+        rule.reviewUrl = "https://src.example/review"
+
+        XCTAssertThrowsError(try RuleReviewProvider.items(
+            fromBody: "<div>x</div>",
+            baseUrl: nil,
+            source: makeSource(rule: rule)
+        )) { error in
+            XCTAssertEqual(error as? ReviewError, .parse)
+        }
+    }
 }

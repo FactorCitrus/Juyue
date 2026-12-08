@@ -719,16 +719,16 @@ public struct TTSSettingsSheet: View {
                         Label("找回藏起来的包内音色（\(modelStore.hiddenIds.count)）", systemImage: "arrow.uturn.backward")
                     }
                 }
-                Text("左滑删除音色。导入的音色同时删除文件；包内自带音色无法删除，仅从列表隐藏，可在「管理语音引擎」恢复。")
+                Text("左滑删除音色。导入的音色连文件一起删；包内自带的删不掉，只会从列表里藏起来，去「管理语音引擎」能找回来。")
                     .font(.caption2)
                     .foregroundColor(theme.palette.secondaryInk)
             }
         case .system:
-            Text("更自然的音色需在 设置 → 辅助功能 → 朗读内容 → 声音 → 中文 下载「增强」或「高级」版本。")
+            Text("念得好不好听，全看系统里下的那一版音色；「增强」「高级」要自己在 设置 → 辅助功能 → 朗读内容 → 声音 → 中文 里补。")
                 .font(.caption2)
                 .foregroundColor(theme.palette.secondaryInk)
         case .custom:
-            Text("在线源的接入与导入入口见上方「管理语音引擎」。")
+            Text("在线源的接入和导入都在上面「管理语音引擎」里。")
                 .font(.caption2)
                 .foregroundColor(theme.palette.secondaryInk)
         }
@@ -956,7 +956,7 @@ public struct TTSSettingsSheet: View {
 
     /// 系统音色区上方的说明文字。
     private var systemVoiceHint: String {
-        "想更像真人：去设置 → 辅助功能 → 朗读内容 → 声音 → 中文，下「增强」或「高级」那一版，回来这儿会标出来。"
+        "去 设置 → 辅助功能 → 朗读内容 → 声音 → 中文 下「增强」或「高级」版，念出来会像人不少。下好回来，这里会自动认出来。"
     }
 
     private func reloadSources() {
