@@ -10057,6 +10057,8 @@ public struct ReaderView: View {
         paginationTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
+            // 顺手落一次按书排版快照：App 被强杀、没走 onDisappear 时也不会套回旧设置。
+            readerConfig.saveLayout(for: activeBook.bookUrl)
             repaginateForCurrentLayout()
         }
     }

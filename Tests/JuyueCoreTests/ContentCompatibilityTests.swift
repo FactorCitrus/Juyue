@@ -339,6 +339,71 @@ final class ContentCompatibilityTests: XCTestCase {
         XCTAssertTrue(segments[0].chapterURLs.isEmpty)
     }
 
+    // MARK: 番茄段评气泡
+
+    /// 番茄书源把段评计数渲染成内联 SVG，src 后面还跟着一段没转义的 JSON。
+    private func fanqieBubble(_ text: String, click: String) -> String {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>\(text)</text></svg>"
+        let image = Data(svg.utf8).base64EncodedString()
+        return "<img src=\"data:image/svg+xml;base64,\(image),"
+            + "{\"style\":\"text\",\"type\":\"qd\",\"click\":\"\(click)\"}\">"
+    }
+
+    func testFanqieCommentBubbleDoesNotBecomeGodCard() {
+        // 真实书源：fqShowCmt 只有 item/book/para 三个 id，没有可点地址。
+        let tag = fanqieBubble("49", click: "fqShowCmt('item','book','para')")
+        let cleaned = BookContentService.cleanHtml(BookContentService.preserveReviewMarkers("<p>正文\(tag)</p>"))
+
+        XCTAssertTrue(cleaned.contains("正文"), cleaned)
+        XCTAssertFalse(cleaned.contains("image"), cleaned)
+        XCTAssertFalse(cleaned.contains("\u{E000}G"), cleaned)
+        XCTAssertTrue(ReviewMarkerParser.segments(in: cleaned).flatMap(\.godReviews).isEmpty)
+    }
+
+    func testFanqie99PlusBubbleIsDroppedInsteadOfLeakingImage() {
+        let tag = fanqieBubble("99+", click: "fqShowCmt('i','b','0')")
+        let cleaned = BookContentService.cleanHtml(BookContentService.preserveReviewMarkers("<p>正文\(tag)</p>"))
+
+        XCTAssertEqual(cleaned.trimmingCharacters(in: .whitespacesAndNewlines), "正文")
+    }
+
+    func testFanqieBubbleWithHTTPURLDowngradesToCommentMarker() {
+        let tag = fanqieBubble("49", click: "showCmt('https://example.com/p?book_id=1')")
+        let encoded = BookContentService.preserveReviewMarkers("<p>正文\(tag)</p>")
+
+        XCTAssertFalse(encoded.contains("<img"), encoded)
+        let segments = ReviewMarkerParser.segments(in: encoded)
+        XCTAssertEqual(segments.first?.commentCount, 49)
+        XCTAssertEqual(segments.first?.commentURL, "https://example.com/p?book_id=1")
+        XCTAssertTrue(segments.flatMap(\.godReviews).isEmpty)
+    }
+
+    func testGodCardWithReviewTextStillEncodes() {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>这条评论写得真好</text></svg>"
+        let image = Data(svg.utf8).base64EncodedString()
+        let tag = "<img src=\"data:image/svg+xml;base64,\(image)\""
+            + " onclick=\"showCmt('https://example.com/r1')\">"
+        let encoded = BookContentService.preserveReviewMarkers("<p>正文\(tag)</p>")
+
+        let review = ReviewMarkerParser.segments(in: encoded).first?.godReviews.first
+        XCTAssertEqual(review?.text, "这条评论写得真好")
+        XCTAssertEqual(review?.url, "https://example.com/r1")
+    }
+
+    func testNumericGodReviewWithUsableURLStillEncodes() {
+        // 没有 qd 标记、正文恰好是数字，但有可点地址：按真神评处理，不降级。
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>49</text></svg>"
+        let image = Data(svg.utf8).base64EncodedString()
+        let tag = "<img src=\"data:image/svg+xml;base64,\(image)\""
+            + " onclick=\"showCmt('https://example.com/r49')\">"
+        let encoded = BookContentService.preserveReviewMarkers("<p>正文\(tag)</p>")
+
+        let segments = ReviewMarkerParser.segments(in: encoded)
+        XCTAssertEqual(segments.first?.godReviews.first?.text, "49")
+        XCTAssertEqual(segments.first?.godReviews.first?.url, "https://example.com/r49")
+        XCTAssertEqual(segments.first?.commentCount, 0)
+    }
+
     func testGodReviewURLDecodesHTMLEntities() {
         let godText = Data("好看".utf8).base64EncodedString()
         let line = "正文\u{E000}G\u{1F}\(godText)\u{1F}https://example.com/r?a=1&amp;b=2\u{E001}"

@@ -1696,7 +1696,11 @@ public class ReaderConfig: ObservableObject {
         customTextHex = snapshot.customTextHex
         titleAlignment = ReaderTitleAlignment(rawValue: snapshot.titleAlignment) ?? .leading
         headerEnabled = snapshot.headerEnabled
-        footerEnabled = snapshot.footerEnabled
+        // footerLeft 等是后加的字段，老快照里全是 nil，说明它没记下当时的页脚设置，
+        // 这时别再用旧 footerEnabled 把用户当前的页脚开关冲掉。
+        let snapshotKnowsFooter = snapshot.footerLeft != nil || snapshot.footerCenter != nil
+            || snapshot.footerRight != nil || snapshot.footerOffset != nil
+        if snapshotKnowsFooter { footerEnabled = snapshot.footerEnabled }
         barDivider = snapshot.barDivider
         textAlignment = ReaderTextAlignment(rawValue: snapshot.textAlignment ?? "") ?? .justify
         paragraphSeparatorLines = snapshot.paragraphSeparatorLines ?? 0
@@ -1722,18 +1726,33 @@ public class ReaderConfig: ObservableObject {
         }
     }
 
-    /// 按书存排版，key 用书的 URL 的哈希
+    /// 按书存排版用的稳定 key。String.hashValue 每个进程随机，跨启动永远读不回来。
+    private static func layoutKey(_ bookUrl: String) -> String {
+        "reader_layout_\(CryptoUtils.md5(bookUrl))"
+    }
+
     public func saveLayout(for bookUrl: String) {
         guard !sharedLayout, !bookUrl.isEmpty else { return }
         guard let data = try? JSONEncoder().encode(layoutSnapshot) else { return }
-        Self.defaults.set(data, forKey: "reader_layout_\(abs(bookUrl.hashValue))")
+        Self.defaults.set(data, forKey: Self.layoutKey(bookUrl))
     }
 
     public func loadLayout(for bookUrl: String) {
         guard !sharedLayout, !bookUrl.isEmpty else { return }
-        guard let data = Self.defaults.data(forKey: "reader_layout_\(abs(bookUrl.hashValue))"),
+        guard let data = Self.defaults.data(forKey: Self.layoutKey(bookUrl)),
               let snapshot = try? JSONDecoder().decode(LayoutSnapshot.self, from: data) else { return }
         apply(snapshot)
+    }
+
+    /// 旧版按书 key 是进程随机哈希（纯数字），换成 md5 后永远读不回来，清掉免得越积越多。
+    private static func purgeLegacyLayoutKeys() {
+        let prefix = "reader_layout_"
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            let suffix = key.dropFirst(prefix.count)
+            if suffix.count != 32 || !suffix.allSatisfy(\.isHexDigit) {
+                defaults.removeObject(forKey: key)
+            }
+        }
     }
 
     /// 当前字体，找不到就退回默认
@@ -1915,6 +1934,7 @@ public class ReaderConfig: ObservableObject {
         chapterTopSpacing = min(max(0, chapterTopSpacing), 48)
         chapterBottomSpacing = min(max(0, chapterBottomSpacing), 72)
         shortTitleLength = min(max(2, shortTitleLength), 12)
+        Self.purgeLegacyLayoutKeys()
     }
 
     private func persist(_ value: CGFloat, _ key: String) {

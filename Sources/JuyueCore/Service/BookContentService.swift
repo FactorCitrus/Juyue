@@ -1567,6 +1567,26 @@ private enum ReviewMarkerCodec {
             return chapterStart + url + end
         }
 
+        // 番茄段评气泡：SVG 里只画了 "49" / "99+" 这类计数，不是可读的神评正文。
+        // 有可点的 http(s) 地址就降级成段评标记，没有就整枚标签丢掉，
+        // 免得 HTMLCleaner 把 data URI 变成图片占位块。
+        // 只有 qd 标记、或纯数字且没有可点地址时才当气泡；纯数字但有地址的
+        // 可能是真神评（正文恰好是数字），继续走下面的 G 分支。
+        let isQdBubble = tag.contains("fqShowCmt(") || tag.contains("\"type\":\"qd\"")
+        if let card = godCard(from: tag) {
+            let url = firstCapture(in: tag, pattern: "showCmt\\(\\s*'([^']*)'") ?? ""
+            let usable = ReviewMarkerParser.isUsableReviewURL(url)
+            if isQdBubble || (isCommentCount(card.text) && !usable) {
+                guard usable else { return "" }
+                let count = card.text.replacingOccurrences(of: "+", with: "")
+                return commentStart + count + "\u{1F}" + url + end
+            }
+        }
+        // 认出是番茄段评气泡（qd）但 SVG 解不出来时同样丢掉，别把 base64 漏进正文。
+        if isQdBubble {
+            return ""
+        }
+
         if tag.contains("showCmt("),
            let url = firstCapture(in: tag, pattern: "showCmt\\(\\s*'([^']+)'"),
            let card = godCard(from: tag) {
@@ -1587,6 +1607,11 @@ private enum ReviewMarkerCodec {
         let body = Data(card.text.utf8).base64EncodedString()
         let image = Data((card.imageURL ?? "").utf8).base64EncodedString()
         return godStart + body + "\u{1F}" + url + "\u{1F}" + image + end
+    }
+
+    /// SVG 里只剩 "49" / "99+" 这类数字的是段评计数气泡，不是神评正文。
+    private static func isCommentCount(_ text: String) -> Bool {
+        text.range(of: #"^\d{1,4}\+?$"#, options: .regularExpression) != nil
     }
 
     static func godCard(from imageTag: String) -> GodCard? {
